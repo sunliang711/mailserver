@@ -28,7 +28,6 @@ COPY --from=go-builder /out/mailserver /usr/local/bin/mailserver
 COPY config.yaml /app/config.yaml
 
 ENV MAILSERVER_CONFIG=/app/config.yaml \
-    MAILSERVER_PORT=3000 \
     MAILSERVER_DATA_DIR=/data
 
 RUN mkdir -p /data
@@ -36,6 +35,6 @@ VOLUME ["/data"]
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
+  CMD ["/usr/local/bin/mailserver", "--healthcheck"]
 
 ENTRYPOINT ["/usr/local/bin/mailserver"]

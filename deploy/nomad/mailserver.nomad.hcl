@@ -1,6 +1,6 @@
 variable "image" {
   type    = string
-  default = "sunliang711/mailserver:v1.1.0"
+  default = "sunliang711/mailserver:v1.2.1"
 }
 
 job "mailserver" {
@@ -24,7 +24,7 @@ job "mailserver" {
       port "http" {
         static = 8100
         host_network = "loopback"
-        to     = 3000
+        to     = 8100
       }
     }
 
@@ -64,7 +64,6 @@ job "mailserver" {
       env {
         # --- 基础服务与持久化路径 ---
         MAILSERVER_CONFIG   = "/app/config.yaml"
-        MAILSERVER_PORT     = "3000"
         MAILSERVER_DATA_DIR = "/data"
         # 对外访问基准地址（用于同源校验；局域网/反代部署请改为实际访问地址）
         MAILSERVER_PUBLIC_BASE_URL = "https://www.example.com/api/mail"
@@ -87,6 +86,17 @@ job "mailserver" {
         # 与管理员账号均统一持久化在 SQLite 数据库，请在 Web 管理端中配置（修改后即时生效）。
       }
 
+      # 模板与 MAILSERVER_CONFIG 指向同一文件；监听端口须与 network 中的 to 一致。
+      template {
+        destination = "local/config.yaml"
+        change_mode = "restart"
+        data = <<-EOF
+server:
+  port: 8100
+  data_dir: /data
+EOF
+      }
+
       # host volume: mailserver 需要自己创建，可以使用 nomad-manager host-volume add mailserver --create来创建
       volume_mount {
         volume      = "mailserver"
@@ -97,9 +107,11 @@ job "mailserver" {
       config {
         image = var.image
         ports = ["http"]
+        volumes = ["local/config.yaml:/app/config.yaml:ro"]
 
         # 若启用 TLS，可将宿主机证书目录挂载到容器内：
         # volumes = [
+        #   "local/config.yaml:/app/config.yaml:ro",
         #   "/path/to/certs:/certs:ro",
         # ]
       }

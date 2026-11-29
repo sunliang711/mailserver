@@ -40,6 +40,38 @@ tls:
 	}
 }
 
+func TestLoadPortSources(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+		env  string
+		cli  string
+		want int
+	}{
+		{name: "default", yaml: "{}", want: DefaultPort},
+		{name: "template", yaml: "server:\n  port: 8100\n", want: 8100},
+		{name: "environment override", yaml: "server:\n  port: 8100\n", env: "9090", want: 9090},
+		{name: "CLI override", yaml: "server:\n  port: 8100\n", env: "9090", cli: "8200", want: 8200},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(cfgPath, []byte(tc.yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("MAILSERVER_CONFIG", cfgPath)
+			t.Setenv("MAILSERVER_PORT", tc.env)
+			cfg, err := Load("", map[string]string{"port": tc.cli})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Server.Port != tc.want {
+				t.Fatalf("port = %d, want %d", cfg.Server.Port, tc.want)
+			}
+		})
+	}
+}
+
 func TestEnsureMasterKey(t *testing.T) {
 	dir := t.TempDir()
 	k1, err := EnsureMasterKey(dir, "")

@@ -45,6 +45,10 @@ tls:
 
 > 注意：`auth_key` 不在 `config.yaml` 中配置，请在启动后通过 Web UI 的「客户端与密钥」页面创建。
 
+镜像未设置 `MAILSERVER_PORT` 时使用配置文件中的端口；挂载配置文件时，容器内目标路径须与 `MAILSERVER_CONFIG` 一致。Nomad 端口映射的 `to` 须与服务监听端口一致。
+
+`mailserver --healthcheck` 按配置检查本机 `/healthz` 并通过退出码报告结果，不启动服务。镜像探针自动沿用同一可执行文件的容器主进程参数，支持 `--config`、`--port` 覆盖；HTTPS 使用配置证书校验本机服务。
+
 ## 构建与运行
 
 ### 方式一：从源码构建单二进制
