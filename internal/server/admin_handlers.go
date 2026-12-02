@@ -1132,6 +1132,7 @@ func (s *AdminServer) handleMigrationExport(c *gin.Context) {
 			"include_mail_logs":  opts.IncludeMailLogs,
 			"include_admins":     opts.IncludeAdmins,
 			"include_audit_logs": opts.IncludeAuditLogs,
+			"include_safekeep":   opts.IncludeSafeKeep == nil || *opts.IncludeSafeKeep,
 			"size_bytes":         len(bundleBytes),
 		},
 	})
@@ -1191,6 +1192,10 @@ func (s *AdminServer) handleMigrationImport(c *gin.Context) {
 		IncludeAdmins:    c.PostForm("include_admins") == "true",
 		IncludeAuditLogs: c.PostForm("include_audit_logs") == "true",
 	}
+	if v := strings.TrimSpace(c.PostForm("include_safekeep")); v != "" {
+		b := v == "true"
+		opts.IncludeSafeKeep = &b
+	}
 
 	counts, err := s.migSvc.Import(c.Request.Context(), blob, opts)
 	if err != nil {
@@ -1219,7 +1224,7 @@ func (s *AdminServer) handleMigrationImport(c *gin.Context) {
 		Action:       "migration.import",
 		ResourceType: "migration",
 		IPAddress:    c.ClientIP(),
-		Detail:       map[string]any{"mode": opts.Mode, "conflict_strategy": opts.ConflictStrategy, "counts": counts},
+		Detail:       map[string]any{"mode": opts.Mode, "conflict_strategy": opts.ConflictStrategy, "include_safekeep": opts.IncludeSafeKeep == nil || *opts.IncludeSafeKeep, "counts": counts},
 	})
 	c.JSON(http.StatusOK, gin.H{"counts": counts})
 }

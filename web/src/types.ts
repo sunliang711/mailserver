@@ -150,10 +150,24 @@ export interface DashboardSummary {
   cron_jobs: CronJob[]
 }
 
+export interface SafeKeepSummary {
+  configured: boolean
+  enabled: boolean
+  cron_expr?: string
+  api_base_url?: string
+  targets?: string
+  path?: string
+  mode?: string
+  rename?: string
+  has_api_key: boolean
+  has_passphrase: boolean
+  conflict: boolean
+}
+
 export interface InspectSummary {
   format_version: number
   exported_at: string
-  includes: { mail_logs: boolean; admins: boolean; audit_logs: boolean }
+  includes: { mail_logs: boolean; admins: boolean; audit_logs: boolean; safekeep?: boolean }
   counts: {
     system_settings: number
     clients: number
@@ -162,6 +176,7 @@ export interface InspectSummary {
     mail_logs: number
     audit_logs: number
   }
+  safekeep?: SafeKeepSummary
   client_conflicts?: string[]
   admin_conflicts?: string[]
 }

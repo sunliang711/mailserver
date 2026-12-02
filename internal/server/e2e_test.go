@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -516,5 +517,274 @@ func TestResetAdminFlowE2E(t *testing.T) {
 	_ = tempAgainRes.Body.Close()
 	if tempAgainRes.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected temp password to be rejected after change, got %d", tempAgainRes.StatusCode)
+	}
+}
+
+func TestSafeKeepMigrationHTTPFlowE2E(t *testing.T) {
+	newInstance := func(name string) (*httptest.Server, []*http.Cookie) {
+		t.Helper()
+		dir := t.TempDir()
+		cfg := &config.Config{
+			Server:   config.ServerConfig{Port: 3000, DataDir: dir},
+			Defaults: config.DefaultSystemSettings(3000, false),
+		}
+		key, err := config.EnsureMasterKey(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cipher, err := crypto.NewCipher(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, err := db.Open(filepath.Join(dir, name+".db"), dir, cfg.Defaults)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { store.Close() })
+
+		auditLog := audit.NewLogger(store)
+		factory := email.NewFactory(store, cipher)
+		mailSvc := service.NewMailService(zerolog.Nop(), factory, store, auditLog)
+		migSvc := migration.NewService(store, cipher)
+		sched := scheduler.NewEngine(store, factory, auditLog, zerolog.Nop(), cipher, migSvc)
+		if err := sched.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sched.Stop)
+
+		adminSrv := NewAdminServer(cfg, store, cipher, factory, mailSvc, sched, migSvc, auditLog, nil)
+		mailHandler := handler.NewMailHandler(zerolog.Nop(), handler.NewStoreClientAuth(store), mailSvc, store, auditLog)
+		engine := NewGinEngine(middleware.NewRequestLogger(zerolog.Nop()), adminSrv)
+		RegisterRoutes(engine, mailHandler, adminSrv)
+
+		ts := httptest.NewServer(engine)
+		t.Cleanup(ts.Close)
+
+		httpClient := &http.Client{}
+		setupBytes, _ := json.Marshal(map[string]string{
+			"username": "eagle",
+			"password": "strong-password-123",
+		})
+		res, err := httpClient.Post(ts.URL+"/admin/api/v1/setup/init", "application/json", bytes.NewReader(setupBytes))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != http.StatusCreated {
+			t.Fatalf("setup status = %d", res.StatusCode)
+		}
+		cookies := res.Cookies()
+		_ = res.Body.Close()
+		return ts, cookies
+	}
+
+	httpClient := &http.Client{}
+	doJSON := func(ts *httptest.Server, cookies []*http.Cookie, method, path string, body any) *http.Response {
+		t.Helper()
+		var r io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, r)
+		req.Header.Set("Content-Type", "application/json")
+		for _, ck := range cookies {
+			req.AddCookie(ck)
+		}
+		res, err := httpClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	var mu sync.Mutex
+	var uploadedAPIKey, uploadedTargets string
+	skMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/upstreams" && r.Method == http.MethodGet {
+			if r.Header.Get("X-API-Key") != "sk_migrated_key" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"items":[{"id":"up_1","name":"migrated-s3","type":"s3","is_default":true}]}`))
+			return
+		}
+		if r.URL.Path == "/api/v1/backups" && r.Method == http.MethodPost {
+			if err := r.ParseMultipartForm(16 << 20); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			uploadedAPIKey = r.Header.Get("X-API-Key")
+			uploadedTargets = r.FormValue("targets")
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"task":{"id":"tsk_mig","status":"succeeded","remote_filename":"backup.msbundle"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer skMock.Close()
+
+	// Instance A: configure SafeKeep and export bundle
+	tsA, cookiesA := newInstance("mig_a")
+	jobsResA := doJSON(tsA, cookiesA, http.MethodGet, "/admin/api/v1/cron-jobs", nil)
+	var jobsA struct {
+		Items []db.CronJob `json:"items"`
+	}
+	_ = json.NewDecoder(jobsResA.Body).Decode(&jobsA)
+	_ = jobsResA.Body.Close()
+
+	var mbIDA string
+	for _, j := range jobsA.Items {
+		if j.JobKey == "migration_backup" {
+			mbIDA = j.ID
+			break
+		}
+	}
+	if mbIDA == "" {
+		t.Fatal("migration_backup not found on instance A")
+	}
+
+	updRes := doJSON(tsA, cookiesA, http.MethodPut, "/admin/api/v1/cron-jobs/"+mbIDA, map[string]any{
+		"cron_expr":   "0 4 * * *",
+		"enabled":     true,
+		"timeout_sec": 120,
+		"config": map[string]any{
+			"api_base_url": skMock.URL,
+			"api_key":      "sk_migrated_key",
+			"targets":      "migrated-s3",
+			"path":         "mailserver-backups",
+			"mode":         "sync",
+			"passphrase":   "mig-backup-pass",
+		},
+	})
+	if updRes.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(updRes.Body)
+		t.Fatalf("update cron job status = %d: %s", updRes.StatusCode, string(b))
+	}
+	_ = updRes.Body.Close()
+
+	expRes := doJSON(tsA, cookiesA, http.MethodPost, "/admin/api/v1/migration/export", map[string]any{
+		"include_admins":   false,
+		"include_safekeep": true,
+		"passphrase":       "bundle-pass-2026",
+	})
+	if expRes.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(expRes.Body)
+		t.Fatalf("export status = %d: %s", expRes.StatusCode, string(b))
+	}
+	bundleBytes, _ := io.ReadAll(expRes.Body)
+	_ = expRes.Body.Close()
+
+	// Instance B: inspect and import using default merge + skip
+	tsB, cookiesB := newInstance("mig_b")
+	doMultipart := func(path string, fields map[string]string) *http.Response {
+		t.Helper()
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		for k, v := range fields {
+			_ = mw.WriteField(k, v)
+		}
+		fw, err := mw.CreateFormFile("bundle", "test.msbundle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = fw.Write(bundleBytes)
+		_ = mw.Close()
+
+		req, _ := http.NewRequest(http.MethodPost, tsB.URL+path, &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		for _, ck := range cookiesB {
+			req.AddCookie(ck)
+		}
+		res, err := httpClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	inspRes := doMultipart("/admin/api/v1/migration/inspect", map[string]string{
+		"passphrase": "bundle-pass-2026",
+	})
+	if inspRes.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(inspRes.Body)
+		t.Fatalf("inspect status = %d: %s", inspRes.StatusCode, string(b))
+	}
+	var inspSummary migration.InspectSummary
+	_ = json.NewDecoder(inspRes.Body).Decode(&inspSummary)
+	_ = inspRes.Body.Close()
+	if inspSummary.SafeKeep == nil || !inspSummary.SafeKeep.Configured || inspSummary.SafeKeep.Conflict || inspSummary.SafeKeep.APIBaseURL != skMock.URL {
+		t.Fatalf("unexpected inspect SafeKeep summary: %+v", inspSummary.SafeKeep)
+	}
+
+	impRes := doMultipart("/admin/api/v1/migration/import", map[string]string{
+		"passphrase":        "bundle-pass-2026",
+		"mode":              "merge",
+		"conflict_strategy": "skip",
+		"include_safekeep":  "true",
+	})
+	if impRes.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(impRes.Body)
+		t.Fatalf("import status = %d: %s", impRes.StatusCode, string(b))
+	}
+	var impBody struct {
+		Counts migration.BundleCounts `json:"counts"`
+	}
+	_ = json.NewDecoder(impRes.Body).Decode(&impBody)
+	_ = impRes.Body.Close()
+	if impBody.Counts.CronJobs != 1 {
+		t.Fatalf("expected 1 imported cron job (migration_backup), got %+v", impBody.Counts)
+	}
+
+	// Verify instance B has SafeKeep configured and can test & run backup with stored credentials
+	jobsResB := doJSON(tsB, cookiesB, http.MethodGet, "/admin/api/v1/cron-jobs", nil)
+	var jobsB struct {
+		Items []db.CronJob `json:"items"`
+	}
+	_ = json.NewDecoder(jobsResB.Body).Decode(&jobsB)
+	_ = jobsResB.Body.Close()
+
+	var mbIDB string
+	for _, j := range jobsB.Items {
+		if j.JobKey == "migration_backup" {
+			mbIDB = j.ID
+			if !j.Enabled {
+				t.Fatal("expected migration_backup to be enabled on instance B after import")
+			}
+			break
+		}
+	}
+	if mbIDB == "" {
+		t.Fatal("migration_backup not found on instance B")
+	}
+
+	testResB := doJSON(tsB, cookiesB, http.MethodPost, "/admin/api/v1/cron-jobs/test-safekeep", map[string]any{
+		"job_id":       mbIDB,
+		"api_base_url": skMock.URL,
+		"api_key":      "*****",
+	})
+	if testResB.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(testResB.Body)
+		t.Fatalf("test-safekeep with migrated stored key failed (%d): %s", testResB.StatusCode, string(b))
+	}
+	_ = testResB.Body.Close()
+
+	runResB := doJSON(tsB, cookiesB, http.MethodPost, "/admin/api/v1/cron-jobs/"+mbIDB+"/run", nil)
+	if runResB.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(runResB.Body)
+		t.Fatalf("run migration_backup on instance B failed (%d): %s", runResB.StatusCode, string(b))
+	}
+	var runOutB db.CronJobRun
+	_ = json.NewDecoder(runResB.Body).Decode(&runOutB)
+	_ = runResB.Body.Close()
+	if runOutB.Status != "succeeded" {
+		t.Fatalf("expected succeeded cron run on instance B, got %q: %s", runOutB.Status, runOutB.OutputLog)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if uploadedAPIKey != "sk_migrated_key" || uploadedTargets != "migrated-s3" {
+		t.Fatalf("unexpected SafeKeep backup credentials after migration: key=%q targets=%q", uploadedAPIKey, uploadedTargets)
 	}
 }

@@ -233,6 +233,7 @@ export const api = {
     include_mail_logs: boolean
     include_admins: boolean
     include_audit_logs: boolean
+    include_safekeep?: boolean
     passphrase: string
   }) =>
     downloadFile('/migration/export', 'mailserver-migration.msbundle', {

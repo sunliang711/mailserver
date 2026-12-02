@@ -3,9 +3,12 @@ package migration
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/sunliang711/mailserver/internal/crypto"
@@ -18,6 +21,7 @@ type ExportOptions struct {
 	IncludeMailLogs  bool   `json:"include_mail_logs"`
 	IncludeAdmins    bool   `json:"include_admins"`
 	IncludeAuditLogs bool   `json:"include_audit_logs"`
+	IncludeSafeKeep  *bool  `json:"include_safekeep,omitempty"`
 	Passphrase       string `json:"passphrase"`
 }
 
@@ -28,6 +32,7 @@ type ImportOptions struct {
 	IncludeMailLogs  bool   `json:"include_mail_logs"`
 	IncludeAdmins    bool   `json:"include_admins"`
 	IncludeAuditLogs bool   `json:"include_audit_logs"`
+	IncludeSafeKeep  *bool  `json:"include_safekeep,omitempty"`
 }
 
 type Bundle struct {
@@ -42,6 +47,7 @@ type BundleInclude struct {
 	MailLogs  bool `json:"mail_logs"`
 	Admins    bool `json:"admins"`
 	AuditLogs bool `json:"audit_logs"`
+	SafeKeep  bool `json:"safekeep,omitempty"`
 }
 
 type BundleData struct {
@@ -90,12 +96,27 @@ type AdminRecord struct {
 }
 
 type InspectSummary struct {
-	FormatVersion   int           `json:"format_version"`
-	ExportedAt      time.Time     `json:"exported_at"`
-	Includes        BundleInclude `json:"includes"`
-	Counts          BundleCounts  `json:"counts"`
-	ClientConflicts []string      `json:"client_conflicts"`
-	AdminConflicts  []string      `json:"admin_conflicts"`
+	FormatVersion   int              `json:"format_version"`
+	ExportedAt      time.Time        `json:"exported_at"`
+	Includes        BundleInclude    `json:"includes"`
+	Counts          BundleCounts     `json:"counts"`
+	SafeKeep        *SafeKeepSummary `json:"safekeep,omitempty"`
+	ClientConflicts []string         `json:"client_conflicts"`
+	AdminConflicts  []string         `json:"admin_conflicts"`
+}
+
+type SafeKeepSummary struct {
+	Configured    bool   `json:"configured"`
+	Enabled       bool   `json:"enabled"`
+	CronExpr      string `json:"cron_expr,omitempty"`
+	APIBaseURL    string `json:"api_base_url,omitempty"`
+	Targets       string `json:"targets,omitempty"`
+	Path          string `json:"path,omitempty"`
+	Mode          string `json:"mode,omitempty"`
+	Rename        string `json:"rename,omitempty"`
+	HasAPIKey     bool   `json:"has_api_key"`
+	HasPassphrase bool   `json:"has_passphrase"`
+	Conflict      bool   `json:"conflict"`
 }
 
 type BundleCounts struct {
@@ -183,20 +204,28 @@ func (s *Service) Export(ctx context.Context, opts ExportOptions) ([]byte, error
 	}
 
 	// 3. Cron jobs
+	includeSafeKeep := opts.IncludeSafeKeep == nil || *opts.IncludeSafeKeep
 	cronJobs, err := s.store.ListCronJobs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for i := range cronJobs {
-		if cronJobs[i].JobKey == "migration_backup" {
-			cfgJSON, cErr := reencryptCronConfigForExport(s.cipher, cronJobs[i].ConfigJSON)
+	exportedCronJobs := make([]db.CronJob, 0, len(cronJobs))
+	hasSafeKeep := false
+	for _, j := range cronJobs {
+		if j.JobKey == "migration_backup" {
+			if !includeSafeKeep {
+				continue
+			}
+			cfgJSON, cErr := reencryptCronConfigForExport(s.cipher, j.ConfigJSON)
 			if cErr != nil {
 				return nil, fmt.Errorf("decrypt migration_backup cron config: %w", cErr)
 			}
-			cronJobs[i].ConfigJSON = cfgJSON
+			j.ConfigJSON = cfgJSON
+			hasSafeKeep = isSafeKeepJobConfigured(j)
 		}
+		exportedCronJobs = append(exportedCronJobs, j)
 	}
-	data.CronJobs = cronJobs
+	data.CronJobs = exportedCronJobs
 
 	// 4. Optional Admins
 	if opts.IncludeAdmins {
@@ -250,6 +279,7 @@ func (s *Service) Export(ctx context.Context, opts ExportOptions) ([]byte, error
 			MailLogs:  opts.IncludeMailLogs,
 			Admins:    opts.IncludeAdmins,
 			AuditLogs: opts.IncludeAuditLogs,
+			SafeKeep:  hasSafeKeep,
 		},
 		Checksum: hex.EncodeToString(sum[:]),
 		Data:     data,
@@ -343,6 +373,8 @@ func (s *Service) Inspect(ctx context.Context, encrypted []byte, passphrase stri
 			summary.AdminConflicts = append(summary.AdminConflicts, a.Username)
 		}
 	}
+
+	summary.SafeKeep = s.inspectSafeKeep(ctx, b.Data.CronJobs)
 
 	return summary, nil
 }
@@ -488,10 +520,30 @@ func (s *Service) Import(ctx context.Context, encrypted []byte, opts ImportOptio
 	}
 
 	// 3. CronJobs
+	includeSafeKeep := opts.IncludeSafeKeep == nil || *opts.IncludeSafeKeep
 	for _, j := range b.Data.CronJobs {
-		if mode == "merge" && conflict == "skip" {
+		if j.JobKey == "migration_backup" {
+			if !includeSafeKeep {
+				continue
+			}
+			if mode == "merge" && conflict == "skip" {
+				if !isSafeKeepJobConfigured(j) {
+					continue
+				}
+				var existingEnabled int
+				var existingCfg string
+				err := tx.QueryRowContext(ctx, `SELECT enabled, config_json FROM cron_jobs WHERE job_key = ?`, j.JobKey).Scan(&existingEnabled, &existingCfg)
+				if err == nil && isSafeKeepJobConfigured(db.CronJob{Enabled: existingEnabled == 1, ConfigJSON: existingCfg}) {
+					continue
+				}
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return nil, err
+				}
+			}
+		} else if mode == "merge" && conflict == "skip" {
 			continue
 		}
+
 		cfgJSON := j.ConfigJSON
 		if j.JobKey == "migration_backup" {
 			var cErr error
@@ -500,10 +552,7 @@ func (s *Service) Import(ctx context.Context, encrypted []byte, opts ImportOptio
 				return nil, fmt.Errorf("re-encrypt migration_backup cron config: %w", cErr)
 			}
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE cron_jobs SET cron_expr = ?, enabled = ?, timeout_sec = CASE WHEN ? > 0 THEN ? ELSE timeout_sec END, config_json = ?, updated_at = ? WHERE job_key = ?`,
-			j.CronExpr, boolInt(j.Enabled), j.TimeoutSec, j.TimeoutSec, cfgJSON, time.Now().UTC(), j.JobKey,
-		); err != nil {
+		if err := applyCronJobTx(ctx, tx, j, cfgJSON); err != nil {
 			return nil, err
 		}
 		counts.CronJobs++
@@ -599,6 +648,102 @@ func (s *Service) Import(ctx context.Context, encrypted []byte, opts ImportOptio
 	return counts, nil
 }
 
+type safeKeepConfigPayload struct {
+	APIBaseURL          string `json:"api_base_url"`
+	APIKey              string `json:"api_key,omitempty"`
+	APIKeyEncrypted     string `json:"api_key_encrypted,omitempty"`
+	Targets             string `json:"targets"`
+	Path                string `json:"path"`
+	Mode                string `json:"mode"`
+	Rename              string `json:"rename"`
+	Passphrase          string `json:"passphrase,omitempty"`
+	PassphraseEncrypted string `json:"passphrase_encrypted,omitempty"`
+}
+
+func parseSafeKeepConfig(raw string) safeKeepConfigPayload {
+	var cfg safeKeepConfigPayload
+	if strings.TrimSpace(raw) != "" {
+		_ = json.Unmarshal([]byte(raw), &cfg)
+	}
+	return cfg
+}
+
+func isSafeKeepJobConfigured(j db.CronJob) bool {
+	if j.Enabled {
+		return true
+	}
+	cfg := parseSafeKeepConfig(j.ConfigJSON)
+	return strings.TrimSpace(cfg.APIBaseURL) != "" ||
+		strings.TrimSpace(cfg.APIKey) != "" ||
+		strings.TrimSpace(cfg.APIKeyEncrypted) != "" ||
+		strings.TrimSpace(cfg.Targets) != "" ||
+		strings.TrimSpace(cfg.Rename) != "" ||
+		cfg.Passphrase != "" ||
+		cfg.PassphraseEncrypted != ""
+}
+
+func (s *Service) inspectSafeKeep(ctx context.Context, jobs []db.CronJob) *SafeKeepSummary {
+	var mb *db.CronJob
+	for i := range jobs {
+		if jobs[i].JobKey == "migration_backup" {
+			mb = &jobs[i]
+			break
+		}
+	}
+	if mb == nil || !isSafeKeepJobConfigured(*mb) {
+		return &SafeKeepSummary{Configured: false}
+	}
+	cfg := parseSafeKeepConfig(mb.ConfigJSON)
+	mode := cfg.Mode
+	if mode == "" {
+		mode = "sync"
+	}
+	sum := &SafeKeepSummary{
+		Configured:    true,
+		Enabled:       mb.Enabled,
+		CronExpr:      mb.CronExpr,
+		APIBaseURL:    strings.TrimSpace(cfg.APIBaseURL),
+		Targets:       strings.TrimSpace(cfg.Targets),
+		Path:          strings.TrimSpace(cfg.Path),
+		Mode:          mode,
+		Rename:        strings.TrimSpace(cfg.Rename),
+		HasAPIKey:     strings.TrimSpace(cfg.APIKey) != "" || strings.TrimSpace(cfg.APIKeyEncrypted) != "",
+		HasPassphrase: cfg.Passphrase != "" || cfg.PassphraseEncrypted != "",
+	}
+	var existingEnabled int
+	var existingCfg string
+	if err := s.store.DB().QueryRowContext(ctx, `SELECT enabled, config_json FROM cron_jobs WHERE job_key = 'migration_backup'`).Scan(&existingEnabled, &existingCfg); err == nil {
+		if isSafeKeepJobConfigured(db.CronJob{Enabled: existingEnabled == 1, ConfigJSON: existingCfg}) {
+			sum.Conflict = true
+		}
+	}
+	return sum
+}
+
+func applyCronJobTx(ctx context.Context, tx *sql.Tx, j db.CronJob, cfgJSON string) error {
+	now := time.Now().UTC()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE cron_jobs SET cron_expr = ?, enabled = ?, timeout_sec = CASE WHEN ? > 0 THEN ? ELSE timeout_sec END, config_json = ?, updated_at = ? WHERE job_key = ?`,
+		j.CronExpr, boolInt(j.Enabled), j.TimeoutSec, j.TimeoutSec, cfgJSON, now, j.JobKey,
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	timeoutSec := j.TimeoutSec
+	if timeoutSec <= 0 {
+		timeoutSec = 300
+	}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO cron_jobs(id, job_key, name, description, cron_expr, enabled, timeout_sec, config_json, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		crypto.NewULID(), j.JobKey, j.Name, j.Description, j.CronExpr, boolInt(j.Enabled), timeoutSec, cfgJSON, now,
+	)
+	return err
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1
@@ -628,6 +773,8 @@ func reencryptCronConfigForExport(c *crypto.Cipher, raw string) (string, error) 
 		}
 		delete(m, encKey)
 	}
+	delete(m, "has_api_key")
+	delete(m, "has_passphrase")
 	b, err := json.Marshal(m)
 	if err != nil {
 		return "", err
@@ -648,6 +795,7 @@ func reencryptCronConfigForImport(c *crypto.Cipher, raw string) (string, error) 
 		{"passphrase", "passphrase_encrypted"},
 	} {
 		plainKey, encKey := pair[0], pair[1]
+		delete(m, encKey)
 		if plain, _ := m[plainKey].(string); plain != "" {
 			enc, err := c.EncryptString(plain)
 			if err != nil {
@@ -657,6 +805,8 @@ func reencryptCronConfigForImport(c *crypto.Cipher, raw string) (string, error) 
 		}
 		delete(m, plainKey)
 	}
+	delete(m, "has_api_key")
+	delete(m, "has_passphrase")
 	b, err := json.Marshal(m)
 	if err != nil {
 		return "", err
