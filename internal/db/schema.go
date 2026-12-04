@@ -229,6 +229,7 @@ func (s *Store) seedDefaults(ctx context.Context, defaults config.SystemSettings
 		"store_mail_body":        defaults.StoreMailBody,
 		"default_rate_limit_rpm": defaults.DefaultRateLimitRPM,
 		"max_body_bytes":         defaults.MaxBodyBytes,
+		"cron_timezone":          defaults.CronTimezone,
 	}
 	for k, v := range pairs {
 		b, err := json.Marshal(v)

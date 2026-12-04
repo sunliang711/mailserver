@@ -106,6 +106,7 @@ export interface SafeKeepUpstream {
 }
 
 export interface SystemSettings {
+  cron_timezone: 'UTC' | 'Asia/Singapore'
   public_base_url: string
   send_timeout_sec: number
   store_mail_body: boolean

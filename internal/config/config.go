@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -57,6 +58,19 @@ type SystemSettings struct {
 	StoreMailBody       bool   `json:"store_mail_body"`
 	DefaultRateLimitRPM int    `json:"default_rate_limit_rpm"`
 	MaxBodyBytes        int64  `json:"max_body_bytes"`
+	CronTimezone        string `json:"cron_timezone"`
+}
+
+// CronLocation 解析定时任务的全局时区，兼容未携带时区的旧配置。
+func CronLocation(timezone string) (*time.Location, error) {
+	switch timezone {
+	case "", "UTC":
+		return time.UTC, nil
+	case "Asia/Singapore":
+		return time.LoadLocation(timezone)
+	default:
+		return nil, errors.New("定时任务时区仅支持 UTC 或 Asia/Singapore")
+	}
 }
 
 // DefaultSystemSettings returns sensible out-of-the-box runtime settings.
@@ -74,6 +88,7 @@ func DefaultSystemSettings(port int, tlsEnabled bool) SystemSettings {
 		StoreMailBody:       false,
 		DefaultRateLimitRPM: 0,
 		MaxBodyBytes:        1024 * 1024, // 1 MiB
+		CronTimezone:        "UTC",
 	}
 }
 

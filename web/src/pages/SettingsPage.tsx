@@ -267,6 +267,19 @@ export const SettingsPage: React.FC = () => {
               className="w-full px-3 py-2 text-xs border rounded-lg font-mono"
             />
           </div>
+          <div>
+            <label htmlFor="set-cron-timezone" className="block text-xs font-medium mb-1">{t('settings.general.cronTimezone')}</label>
+            <select
+              id="set-cron-timezone"
+              value={settings.cron_timezone}
+              onChange={(e) => setSettings({ ...settings, cron_timezone: e.target.value as SystemSettings['cron_timezone'] })}
+              className="w-full px-3 py-2 text-xs border rounded-lg bg-white dark:bg-slate-900"
+            >
+              <option value="UTC">UTC</option>
+              <option value="Asia/Singapore">Asia/Singapore (UTC+08:00)</option>
+            </select>
+            <p className="text-[11px] text-slate-400 mt-1">{t('settings.general.cronTimezoneHint')}</p>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="set-timeout" className="block text-xs font-medium mb-1">{t('settings.general.sendTimeout')}</label>

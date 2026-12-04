@@ -56,18 +56,25 @@ func (s *Store) GetSystemSettings(ctx context.Context) (config.SystemSettings, e
 			_ = json.Unmarshal([]byte(v), &settings.DefaultRateLimitRPM)
 		case "max_body_bytes":
 			_ = json.Unmarshal([]byte(v), &settings.MaxBodyBytes)
+		case "cron_timezone":
+			_ = json.Unmarshal([]byte(v), &settings.CronTimezone)
 		}
 	}
 	return settings, rows.Err()
 }
 
 func (s *Store) UpdateSystemSettings(ctx context.Context, settings config.SystemSettings, updatedBy string) error {
+	loc, err := config.CronLocation(settings.CronTimezone)
+	if err != nil {
+		return err
+	}
 	pairs := map[string]any{
 		"public_base_url":        strings.TrimRight(strings.TrimSpace(settings.PublicBaseURL), "/"),
 		"send_timeout_sec":       settings.SendTimeoutSec,
 		"store_mail_body":        settings.StoreMailBody,
 		"default_rate_limit_rpm": settings.DefaultRateLimitRPM,
 		"max_body_bytes":         settings.MaxBodyBytes,
+		"cron_timezone":          loc.String(),
 	}
 	now := time.Now().UTC()
 	tx, err := s.db.BeginTx(ctx, nil)

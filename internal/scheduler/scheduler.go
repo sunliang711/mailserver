@@ -13,6 +13,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"github.com/rs/zerolog"
 	"github.com/sunliang711/mailserver/internal/audit"
+	"github.com/sunliang711/mailserver/internal/config"
 	"github.com/sunliang711/mailserver/internal/crypto"
 	"github.com/sunliang711/mailserver/internal/db"
 	"github.com/sunliang711/mailserver/internal/email"
@@ -49,13 +50,28 @@ func DefaultTimeoutFor(jobKey string) int {
 	return 300
 }
 
-// PreviewCron validates a cron expression and returns the next count execution times in local time.
-func PreviewCron(expr string, count int) ([]time.Time, error) {
+// parseSchedule 统一指定时区，防止表达式覆盖系统设置。
+func parseSchedule(expr string, loc *time.Location) (cron.Schedule, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
 		return nil, errors.New("cron expression is required")
 	}
+	if strings.Contains(expr, "TZ=") {
+		return nil, errors.New("Cron 表达式不能指定时区，请在系统设置中配置")
+	}
 	sched, err := cronParser.Parse(expr)
+	if err != nil {
+		return nil, err
+	}
+	if spec, ok := sched.(*cron.SpecSchedule); ok {
+		spec.Location = loc
+	}
+	return sched, nil
+}
+
+// PreviewCron 按指定时区计算未来执行时间，并统一返回 UTC 时间戳。
+func PreviewCron(expr string, count int, loc *time.Location) ([]time.Time, error) {
+	sched, err := parseSchedule(expr, loc)
 	if err != nil {
 		return nil, err
 	}
@@ -69,13 +85,13 @@ func PreviewCron(expr string, count int) ([]time.Time, error) {
 		if at.IsZero() {
 			break
 		}
-		out = append(out, at)
+		out = append(out, at.UTC())
 	}
 	return out, nil
 }
 
 func ValidateCron(expr string) error {
-	_, err := PreviewCron(expr, 1)
+	_, err := parseSchedule(expr, time.UTC)
 	return err
 }
 
@@ -154,7 +170,7 @@ func NewEngine(
 
 func (e *Engine) Start() error {
 	e.mu.Lock()
-	e.c = cron.New(cron.WithParser(cronParser))
+	e.c = cron.New(cron.WithParser(cronParser), cron.WithLocation(time.UTC))
 	e.c.Start()
 	e.mu.Unlock()
 
@@ -175,13 +191,21 @@ func (e *Engine) Stop() {
 }
 
 func (e *Engine) ReloadAll(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	settings, err := e.store.GetSystemSettings(ctx)
+	if err != nil {
+		return err
+	}
+	loc, err := config.CronLocation(settings.CronTimezone)
+	if err != nil {
+		return err
+	}
 	jobs, err := e.store.ListCronJobs(ctx)
 	if err != nil {
 		return err
 	}
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
 
 	if e.c == nil {
 		return nil
@@ -197,13 +221,14 @@ func (e *Engine) ReloadAll(ctx context.Context) error {
 			continue
 		}
 		j := job
-		entryID, err := e.c.AddFunc(j.CronExpr, func() {
-			e.executeJob(e.appCtx, j.ID, "schedule", "scheduler")
-		})
+		sched, err := parseSchedule(j.CronExpr, loc)
 		if err != nil {
 			e.logger.Error().Err(err).Str("job_key", j.JobKey).Str("expr", j.CronExpr).Msg("register cron job failed")
 			continue
 		}
+		entryID := e.c.Schedule(sched, cron.FuncJob(func() {
+			e.executeJob(e.appCtx, j.ID, "schedule", "scheduler")
+		}))
 		e.entryIDs[j.ID] = entryID
 		entry := e.c.Entry(entryID)
 		if !entry.Next.IsZero() {

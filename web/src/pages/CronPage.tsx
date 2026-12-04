@@ -145,6 +145,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
   const { t, lang } = useI18n()
   const [loading, setLoading] = useState(true)
   const [jobs, setJobs] = useState<CronJob[]>([])
+  const [timezone, setTimezone] = useState('UTC')
   const [runningId, setRunningId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
 
@@ -177,6 +178,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
     try {
       const res = await api.listCronJobs()
       setJobs(res.items || [])
+      setTimezone(res.timezone)
     } catch (err: any) {
       toast.error(t('cron.loadError', { error: err.message }))
     } finally {
@@ -230,6 +232,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
         const res = await api.previewCronSchedule(expr)
         if (previewSeq.current !== seq) return
         setPreviewRaw(res.next_runs || [])
+        setTimezone(res.timezone)
         setPreviewError('')
       } catch (err: any) {
         if (previewSeq.current !== seq) return
@@ -466,6 +469,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
       <div>
         <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t('cron.title')}</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">{t('cron.subtitle')}</p>
+        <p className="text-xs text-slate-400 mt-1">{t('cron.timezone', { timezone })}</p>
       </div>
 
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
@@ -503,7 +507,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
                     </code>
                   </td>
                   <td className="px-4 py-3.5 align-top text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                    {nextTime ? formatTime(nextTime, lang) : <span className="text-slate-400">—</span>}
+                    {nextTime ? formatTime(nextTime, lang, timezone) : <span className="text-slate-400">—</span>}
                   </td>
                   <td className="px-4 py-3.5 align-top text-xs">
                     {!j.last_run_at ? (
@@ -512,7 +516,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 whitespace-nowrap">
                           <StatusBadge value={j.last_status} />
-                          <span className="text-slate-600 dark:text-slate-300">{formatTime(j.last_run_at, lang)}</span>
+                          <span className="text-slate-600 dark:text-slate-300">{formatTime(j.last_run_at, lang, timezone)}</span>
                         </div>
                         {j.last_summary && (
                           <div className="text-[11px] text-slate-400 max-w-[240px] truncate" title={j.last_summary}>
@@ -624,7 +628,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">{t('cron.nextRuns')}</span>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">{t('cron.nextRuns')} ({timezone})</span>
                 {previewLoading && <Loader2 className="w-3 h-3 animate-spin text-slate-400" />}
               </div>
               {previewError ? (
@@ -632,7 +636,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
               ) : (
                 <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 px-3 py-2 space-y-1">
                   {previewRaw.length > 0 ? previewRaw.map((rt) => (
-                    <div key={rt} className="text-xs font-mono text-slate-500 dark:text-slate-400">{formatTime(rt, lang)}</div>
+                    <div key={rt} className="text-xs font-mono text-slate-500 dark:text-slate-400">{formatTime(rt, lang, timezone)}</div>
                   )) : <div className="text-xs text-slate-400">—</div>}
                 </div>
               )}
@@ -938,7 +942,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
                   </div>
                   <span className="font-mono text-slate-400">{formatDuration(r.started_at, r.finished_at)}</span>
                 </div>
-                <div className="text-[11px] text-slate-400">{formatTime(r.started_at, lang)}</div>
+                <div className="text-[11px] text-slate-400">{formatTime(r.started_at, lang, timezone)}</div>
                 {r.output_log && (
                   <pre className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 font-mono text-[11px] whitespace-pre-wrap break-all">{r.output_log}</pre>
                 )}

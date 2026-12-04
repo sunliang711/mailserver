@@ -171,9 +171,9 @@ export const api = {
       method: 'POST',
     }),
 
-  listCronJobs: () => request<{ items: CronJob[] }>('/cron-jobs'),
+  listCronJobs: () => request<{ items: CronJob[]; timezone: string }>('/cron-jobs'),
   previewCronSchedule: (cronExpr: string) =>
-    request<{ next_runs: string[] }>('/cron-jobs/preview', {
+    request<{ next_runs: string[]; timezone: string }>('/cron-jobs/preview', {
       method: 'POST',
       body: JSON.stringify({ cron_expr: cronExpr }),
     }),
@@ -247,11 +247,11 @@ export const api = {
     request<{ counts: InspectSummary['counts'] }>('/migration/import', { method: 'POST', body: formData }),
 }
 
-export function formatTime(iso?: string | null, lang = getCurrentLang()): string {
+export function formatTime(iso?: string | null, lang = getCurrentLang(), timeZone?: string): string {
   if (!iso) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', { hour12: false })
+  return d.toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', { hour12: false, timeZone })
 }
 
 export function formatBytes(n?: number): string {

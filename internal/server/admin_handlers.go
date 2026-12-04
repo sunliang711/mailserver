@@ -217,8 +217,13 @@ func (s *AdminServer) handleDashboardSummary(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "summary_error", err.Error())
 		return
 	}
+	loc, err := s.cronLocation(c)
+	if err != nil {
+		writeError(c, http.StatusInternalServerError, "settings_error", err.Error())
+		return
+	}
 	for i := range sum.CronJobs {
-		sum.CronJobs[i] = sanitizeCronJobDTO(sum.CronJobs[i])
+		sum.CronJobs[i] = sanitizeCronJobDTO(sum.CronJobs[i], loc)
 	}
 	c.JSON(http.StatusOK, sum)
 }
@@ -591,12 +596,20 @@ func (s *AdminServer) handleRotateClientKey(c *gin.Context) {
 
 // --- Cron Jobs & SafeKeep API Test ---
 
-func sanitizeCronJobDTO(j db.CronJob) db.CronJob {
+func (s *AdminServer) cronLocation(c *gin.Context) (*time.Location, error) {
+	settings, err := s.store.GetSystemSettings(c.Request.Context())
+	if err != nil {
+		return nil, err
+	}
+	return config.CronLocation(settings.CronTimezone)
+}
+
+func sanitizeCronJobDTO(j db.CronJob, loc *time.Location) db.CronJob {
 	j.DefaultSchedule = scheduler.DefaultScheduleFor(j.JobKey)
 	if j.TimeoutSec <= 0 {
 		j.TimeoutSec = scheduler.DefaultTimeoutFor(j.JobKey)
 	}
-	if next, err := scheduler.PreviewCron(j.CronExpr, 5); err == nil {
+	if next, err := scheduler.PreviewCron(j.CronExpr, 5, loc); err == nil {
 		j.NextRuns = next
 	} else {
 		j.NextRuns = []time.Time{}
@@ -620,12 +633,17 @@ func (s *AdminServer) handlePreviewCronSchedule(c *gin.Context) {
 	if expr == "" {
 		expr = strings.TrimSpace(req.CronExpr)
 	}
-	times, err := scheduler.PreviewCron(expr, 5)
+	loc, err := s.cronLocation(c)
+	if err != nil {
+		writeError(c, http.StatusInternalServerError, "settings_error", err.Error())
+		return
+	}
+	times, err := scheduler.PreviewCron(expr, 5, loc)
 	if err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_cron", fmt.Sprintf("cron 表达式无效：%v", err))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"next_runs": times})
+	c.JSON(http.StatusOK, gin.H{"next_runs": times, "timezone": loc.String()})
 }
 
 func (s *AdminServer) handleTestSafeKeep(c *gin.Context) {
@@ -663,10 +681,15 @@ func (s *AdminServer) handleListCronJobs(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "list_failed", err.Error())
 		return
 	}
-	for i := range jobs {
-		jobs[i] = sanitizeCronJobDTO(jobs[i])
+	loc, err := s.cronLocation(c)
+	if err != nil {
+		writeError(c, http.StatusInternalServerError, "settings_error", err.Error())
+		return
 	}
-	c.JSON(http.StatusOK, gin.H{"items": jobs})
+	for i := range jobs {
+		jobs[i] = sanitizeCronJobDTO(jobs[i], loc)
+	}
+	c.JSON(http.StatusOK, gin.H{"items": jobs, "timezone": loc.String()})
 }
 
 func (s *AdminServer) handleRevealCronJobSecrets(c *gin.Context) {
@@ -789,7 +812,12 @@ func (s *AdminServer) handleUpdateCronJob(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "updated"})
 		return
 	}
-	c.JSON(http.StatusOK, sanitizeCronJobDTO(*job))
+	loc, err := s.cronLocation(c)
+	if err != nil {
+		writeError(c, http.StatusInternalServerError, "settings_error", err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, sanitizeCronJobDTO(*job, loc))
 }
 
 func (s *AdminServer) handleRunCronJob(c *gin.Context) {
@@ -916,6 +944,21 @@ func (s *AdminServer) handleUpdateSettings(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "validation_error", "send_timeout_sec > 0, default_rate_limit_rpm >= 0, and max_body_bytes >= 0 are required")
 		return
 	}
+	if settings.CronTimezone == "" {
+		// 旧客户端未传时区时保留已保存的配置。
+		current, err := s.store.GetSystemSettings(c.Request.Context())
+		if err != nil {
+			writeError(c, http.StatusInternalServerError, "get_failed", err.Error())
+			return
+		}
+		settings.CronTimezone = current.CronTimezone
+	}
+	loc, err := config.CronLocation(settings.CronTimezone)
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	settings.CronTimezone = loc.String()
 	if err := s.store.UpdateSystemSettings(c.Request.Context(), settings, admin.Username); err != nil {
 		writeError(c, http.StatusInternalServerError, "update_failed", err.Error())
 		return
@@ -930,6 +973,12 @@ func (s *AdminServer) handleUpdateSettings(c *gin.Context) {
 		UserAgent:    c.Request.UserAgent(),
 		Detail:       settings,
 	})
+	if s.sched != nil {
+		if err := s.sched.ReloadAll(c.Request.Context()); err != nil {
+			writeError(c, http.StatusInternalServerError, "reload_failed", "设置已保存，但定时任务重新调度失败，请重试保存")
+			return
+		}
+	}
 	c.JSON(http.StatusOK, settings)
 }
 

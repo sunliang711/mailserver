@@ -12,6 +12,52 @@ import (
 	"github.com/sunliang711/mailserver/internal/crypto"
 )
 
+func TestCronTimezonePersistence(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "timezone.db")
+	defaults := config.DefaultSystemSettings(3000, false)
+	store, err := Open(path, dir, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	settings, err := store.GetSystemSettings(ctx)
+	if err != nil || settings.CronTimezone != "UTC" {
+		t.Fatalf("default settings = %+v, err = %v", settings, err)
+	}
+	settings.CronTimezone = "Asia/Singapore"
+	if err := store.UpdateSystemSettings(ctx, settings, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path, dir, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err = store.GetSystemSettings(ctx)
+	if err != nil || settings.CronTimezone != "Asia/Singapore" {
+		t.Fatalf("restart overwrote timezone: %+v, err = %v", settings, err)
+	}
+	// 模拟升级前的数据库，重新打开时补齐缺失项。
+	if _, err := store.DB().ExecContext(ctx, `DELETE FROM system_settings WHERE key = 'cron_timezone'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path, dir, defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err = store.GetSystemSettings(ctx)
+	if err != nil || settings.CronTimezone != "UTC" {
+		t.Fatalf("upgrade did not seed timezone: %+v, err = %v", settings, err)
+	}
+}
+
 func TestResetAdminOnStartup_EmptyAndExisting(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
