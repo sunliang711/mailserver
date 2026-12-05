@@ -73,7 +73,7 @@ func TestEngineReloadTimezone(t *testing.T) {
 	}
 	defer engine.Stop()
 
-	for _, tz := range []string{"UTC", "Asia/Singapore", "UTC"} {
+	for _, tz := range []string{"UTC", "Asia/Singapore", "America/New_York", "Asia/Kathmandu", "UTC"} {
 		settings, err := store.GetSystemSettings(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -108,5 +108,42 @@ func TestEngineReloadTimezone(t *testing.T) {
 		if got := len(engine.c.Entries()); got != 3 {
 			t.Fatalf("reload must replace existing entries, got %d entries", got)
 		}
+	}
+}
+
+func TestCronScheduleDSTAndFractionalOffsets(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tz    string
+		expr  string
+		after string
+		want  string
+	}{
+		{"spring gap", "America/New_York", "30 2 * * *", "2026-03-08T06:00:00Z", "2026-03-09T06:30:00Z"},
+		{"autumn repeated hour", "America/New_York", "30 1 * * *", "2026-11-01T05:45:00Z", "2026-11-01T06:30:00Z"},
+		{"quarter hour offset", "Asia/Kathmandu", "0 2 * * *", "2026-12-04T01:00:00Z", "2026-12-04T20:15:00Z"},
+		{"half hour offset", "Australia/Darwin", "0 2 * * *", "2026-12-04T01:00:00Z", "2026-12-04T16:30:00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loc, err := config.CronLocation(tc.tz)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schedule, err := parseSchedule(tc.expr, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := time.Parse(time.RFC3339, tc.after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := time.Parse(time.RFC3339, tc.want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := schedule.Next(after); !got.Equal(want) {
+				t.Fatalf("next run = %v, want %v", got, want)
+			}
+		})
 	}
 }

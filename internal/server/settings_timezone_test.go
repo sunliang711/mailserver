@@ -80,7 +80,7 @@ func TestSettingsCronTimezoneAPI(t *testing.T) {
 	if settings.CronTimezone != "UTC" {
 		t.Fatalf("default timezone = %q, want UTC", settings.CronTimezone)
 	}
-	for _, tz := range []string{"Asia/Singapore", "UTC", "Asia/Singapore"} {
+	for _, tz := range []string{"Asia/Singapore", "UTC", "Asia/Shanghai", "America/New_York", "Europe/London", "Asia/Kathmandu", "Factory", "Asia/Singapore"} {
 		settings.CronTimezone = tz
 		request(http.MethodPut, "/settings", settings, http.StatusOK, &settings)
 		request(http.MethodGet, "/settings", nil, http.StatusOK, &settings)
@@ -115,7 +115,7 @@ func TestSettingsCronTimezoneAPI(t *testing.T) {
 			}
 		}
 	}
-	for _, tz := range []string{"Local", "Asia/Shanghai", "invalid"} {
+	for _, tz := range []string{"Local", "Mars/Olympus", "invalid"} {
 		settings.CronTimezone = tz
 		request(http.MethodPut, "/settings", settings, http.StatusBadRequest, nil)
 	}

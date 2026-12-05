@@ -6,6 +6,7 @@ import { Drawer } from '../components/Drawer'
 import { LoadingState } from '../components/Feedback'
 import { SecretField } from '../components/SecretField'
 import { useToast } from '../components/Toast'
+import { Select } from '../components/Select'
 import { useI18n } from '../contexts/I18nContext'
 import type { TranslationKey } from '../i18n/zh'
 import type { CronJob, CronJobRun, SafeKeepUpstream } from '../types'
@@ -593,7 +594,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
 
             <div>
               <label htmlFor="cron-preset" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">{t('cron.fieldSchedule')}</label>
-              <select
+              <Select
                 id="cron-preset"
                 value={preset}
                 onChange={(e) => {
@@ -607,7 +608,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
                     {opt.value === 'custom' ? t(opt.labelKey) : `${t(opt.labelKey)} (${opt.value})`}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             {preset === 'custom' && (
@@ -855,7 +856,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
                     <label htmlFor="mb-mode" className="block font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       {t('cron.mb.mode')}
                     </label>
-                    <select
+                    <Select
                       id="mb-mode"
                       value={mbForm.mode}
                       onChange={(e) => setMbForm({ ...mbForm, mode: e.target.value as 'sync' | 'async' })}
@@ -863,7 +864,7 @@ export const CronPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = false })
                     >
                       <option value="sync">{t('cron.mb.modeSync')}</option>
                       <option value="async">{t('cron.mb.modeAsync')}</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
 

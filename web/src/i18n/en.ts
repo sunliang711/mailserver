@@ -2,6 +2,11 @@ import type { TranslationKey } from './zh'
 
 export const en: Record<TranslationKey, string> = {
 
+  'select.placeholder': 'Select an option',
+  'select.search': 'Search options…',
+  'select.options': 'Options',
+  'select.empty': 'No matching options',
+
   // 账号与会话
   'accounts.setViewer': 'Set read-only',
   'accounts.setAdmin': 'Set administrator',
@@ -492,6 +497,7 @@ export const en: Record<TranslationKey, string> = {
   'settings.general.desc': 'Configure timeouts, mail body storage, and default limits. Port and TLS certs remain in config.yaml / env.',
   'settings.general.publicBaseUrl': 'Public Base URL',
   'settings.general.cronTimezone': 'Cron Timezone',
+  'settings.general.cronTimezoneSearch': 'Search timezones…',
   'settings.general.cronTimezoneHint': 'All cron jobs and execution time previews use this timezone. Changes take effect immediately upon save.',
   'cron.timezone': 'Timezone: {timezone} (configured in System Settings)',
   'settings.general.sendTimeout': 'Send Timeout (seconds)',

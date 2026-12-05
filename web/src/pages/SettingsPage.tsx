@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Loader2, Mail, SlidersHorizontal } from 'lucide-react'
 import { api } from '../api'
 import { StatusBadge } from '../components/Badge'
 import { LoadingState } from '../components/Feedback'
 import { SecretField } from '../components/SecretField'
 import { useToast } from '../components/Toast'
+import { Select } from '../components/Select'
 import { useI18n } from '../contexts/I18nContext'
+import { formatTimezoneOffset, TIME_ZONE_OPTIONS } from '../utils/timezones'
 import type { SMTPConfig, SystemSettings } from '../types'
 
 type SubTab = 'smtp' | 'general'
@@ -21,6 +23,10 @@ function smtpSnapshot(cfg: { host: string; port: number; user: string }): string
 export const SettingsPage: React.FC = () => {
   const toast = useToast()
   const { t, lang } = useI18n()
+  const timezoneOptions = useMemo(() => {
+    const at = new Date()
+    return TIME_ZONE_OPTIONS.map((timezone) => ({ timezone, offset: formatTimezoneOffset(timezone, at) }))
+  }, [])
   const [subTab, setSubTab] = useState<SubTab>('smtp')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -269,15 +275,16 @@ export const SettingsPage: React.FC = () => {
           </div>
           <div>
             <label htmlFor="set-cron-timezone" className="block text-xs font-medium mb-1">{t('settings.general.cronTimezone')}</label>
-            <select
+            <Select
               id="set-cron-timezone"
+              searchable
+              searchPlaceholder={t('settings.general.cronTimezoneSearch')}
               value={settings.cron_timezone}
-              onChange={(e) => setSettings({ ...settings, cron_timezone: e.target.value as SystemSettings['cron_timezone'] })}
+              onChange={(e) => setSettings({ ...settings, cron_timezone: e.target.value })}
               className="w-full px-3 py-2 text-xs border rounded-lg bg-white dark:bg-slate-900"
             >
-              <option value="UTC">UTC</option>
-              <option value="Asia/Singapore">Asia/Singapore (UTC+08:00)</option>
-            </select>
+              {timezoneOptions.map(({ timezone, offset }) => <option key={timezone} value={timezone} data-description={offset}>{timezone}</option>)}
+            </Select>
             <p className="text-[11px] text-slate-400 mt-1">{t('settings.general.cronTimezoneHint')}</p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

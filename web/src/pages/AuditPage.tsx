@@ -5,6 +5,7 @@ import { StatusBadge } from '../components/Badge'
 import { EmptyState, LoadingState } from '../components/Feedback'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
+import { Select } from '../components/Select'
 import { useI18n } from '../contexts/I18nContext'
 import type { AuditLog } from '../types'
 
@@ -133,21 +134,21 @@ export const AuditPage: React.FC = () => {
             className="w-full text-xs bg-transparent border-0 focus:outline-none focus:shadow-none"
           />
         </div>
-        <select value={actorType} onChange={(e) => { setOffset(0); setActorType(e.target.value) }} className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900">
+        <Select aria-label={t('audit.allActors')} value={actorType} onChange={(e) => { setOffset(0); setActorType(e.target.value) }} className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900">
           <option value="">{t('audit.allActors')}</option>
           <option value="admin">{t('audit.actorAdmin')}</option>
           <option value="client">{t('audit.actorClient')}</option>
           <option value="system">{t('audit.actorSystem')}</option>
-        </select>
-        <select value={action} onChange={(e) => { setOffset(0); setAction(e.target.value) }} className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900">
+        </Select>
+        <Select aria-label={t('audit.allActions')} value={action} onChange={(e) => { setOffset(0); setAction(e.target.value) }} className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900">
           <option value="">{t('audit.allActions')}</option>
           {ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
-        <select value={status} onChange={(e) => { setOffset(0); setStatus(e.target.value) }} className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900">
+        </Select>
+        <Select aria-label={t('audit.allStatus')} value={status} onChange={(e) => { setOffset(0); setStatus(e.target.value) }} className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900">
           <option value="">{t('audit.allStatus')}</option>
           <option value="success">{t('status.success')}</option>
           <option value="failure">{t('status.failure')}</option>
-        </select>
+        </Select>
         <button type="submit" className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">
           {t('common.search')}
         </button>

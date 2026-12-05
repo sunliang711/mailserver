@@ -5,6 +5,7 @@ import { StatusBadge } from '../components/Badge'
 import { EmptyState, LoadingState } from '../components/Feedback'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
+import { Select } from '../components/Select'
 import { useI18n } from '../contexts/I18nContext'
 import type { Admin, AdminSession } from '../types'
 
@@ -255,7 +256,7 @@ export function AccountsPage({ admin, onAdminChange, onSignOut }: Props) {
             {actionError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{actionError}</p>}
             {action.kind === 'create' && <>
               <div><label htmlFor="account-username" className="block text-xs mb-1.5">{t('settings.admins.username')}</label><input id="account-username" autoComplete="off" required minLength={3} maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} className={field} /></div>
-              <div><label htmlFor="account-role" className="block text-xs mb-1.5">{t('accounts.role')}</label><select id="account-role" value={role} onChange={(e) => setRole(e.target.value as Admin['role'])} className={field}><option value="viewer">{t('app.roleViewer')}</option><option value="admin">{t('app.roleAdmin')}</option></select></div>
+              <div><label htmlFor="account-role" className="block text-xs mb-1.5">{t('accounts.role')}</label><Select id="account-role" value={role} onChange={(e) => setRole(e.target.value as Admin['role'])} className={field}><option value="viewer">{t('app.roleViewer')}</option><option value="admin">{t('app.roleAdmin')}</option></Select></div>
             </>}
             {(action.kind === 'create' || action.kind === 'password') && <div><label htmlFor="account-password" className="block text-xs mb-1.5">{t('accounts.newPassword')}</label><input id="account-password" type="password" autoComplete="new-password" required minLength={8} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} className={field} /></div>}
             {action.kind === 'role' && <p className="text-sm text-slate-500 dark:text-slate-400">{t('accounts.roleChangeHint', { role: t(action.target?.role === 'admin' ? 'app.roleViewer' : 'app.roleAdmin') })}</p>}

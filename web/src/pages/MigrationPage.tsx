@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Download, ShieldAlert, Upload } from 'lucide-react'
 import { api, formatTime } from '../api'
 import { useToast } from '../components/Toast'
+import { Select } from '../components/Select'
 import { useI18n } from '../contexts/I18nContext'
 import type { InspectSummary } from '../types'
 
@@ -205,18 +206,18 @@ export const MigrationPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <label htmlFor="mig-imp-mode" className="block text-slate-600 dark:text-slate-300 mb-1">{t('migration.importModeLabel')}</label>
-                <select id="mig-imp-mode" value={impMode} onChange={(e) => setImpMode(e.target.value as any)} className="w-full px-2.5 py-1.5 border rounded-lg bg-white dark:bg-slate-900">
+                <Select id="mig-imp-mode" value={impMode} onChange={(e) => setImpMode(e.target.value as any)} className="w-full px-2.5 py-1.5 border rounded-lg bg-white dark:bg-slate-900">
                   <option value="merge">{t('migration.importModeMerge')}</option>
                   <option value="replace">{t('migration.importModeReplace')}</option>
-                </select>
+                </Select>
               </div>
               {impMode === 'merge' && (
                 <div>
                   <label htmlFor="mig-imp-conflict" className="block text-slate-600 dark:text-slate-300 mb-1">{t('migration.importConflictLabel')}</label>
-                  <select id="mig-imp-conflict" value={impConflict} onChange={(e) => setImpConflict(e.target.value as any)} className="w-full px-2.5 py-1.5 border rounded-lg bg-white dark:bg-slate-900">
+                  <Select id="mig-imp-conflict" value={impConflict} onChange={(e) => setImpConflict(e.target.value as any)} className="w-full px-2.5 py-1.5 border rounded-lg bg-white dark:bg-slate-900">
                     <option value="skip">{t('migration.importConflictSkip')}</option>
                     <option value="overwrite">{t('migration.importConflictOverwrite')}</option>
-                  </select>
+                  </Select>
                 </div>
               )}
             </div>

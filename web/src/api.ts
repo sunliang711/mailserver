@@ -251,7 +251,8 @@ export function formatTime(iso?: string | null, lang = getCurrentLang(), timeZon
   if (!iso) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', { hour12: false, timeZone })
+  // IANA 的 Factory 占位时区为零偏移，部分浏览器的 Intl 不接受此名称。
+  return d.toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', { hour12: false, timeZone: timeZone === 'Factory' ? 'UTC' : timeZone })
 }
 
 export function formatBytes(n?: number): string {

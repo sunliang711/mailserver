@@ -329,7 +329,7 @@
     animation: drawer-slide-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
-  .filter-bar input, .filter-bar select {
+  .filter-bar input, .filter-bar select, .filter-bar .custom-select {
     min-height: 36px;
   }
 

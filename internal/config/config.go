@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"gopkg.in/yaml.v3"
 )
@@ -63,14 +64,18 @@ type SystemSettings struct {
 
 // CronLocation 解析定时任务的全局时区，兼容未携带时区的旧配置。
 func CronLocation(timezone string) (*time.Location, error) {
-	switch timezone {
-	case "", "UTC":
+	timezone = strings.TrimSpace(timezone)
+	if timezone == "" || timezone == "UTC" {
 		return time.UTC, nil
-	case "Asia/Singapore":
-		return time.LoadLocation(timezone)
-	default:
-		return nil, errors.New("定时任务时区仅支持 UTC 或 Asia/Singapore")
 	}
+	if timezone == "Local" {
+		return nil, errors.New("请选择有效的 IANA 时区，不能使用服务器本地时区 Local")
+	}
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return nil, errors.New("无法识别的时区，请选择有效的 IANA 时区")
+	}
+	return loc, nil
 }
 
 // DefaultSystemSettings returns sensible out-of-the-box runtime settings.

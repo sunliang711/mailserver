@@ -5,6 +5,7 @@ import { StatusBadge } from '../components/Badge'
 import { EmptyState, LoadingState } from '../components/Feedback'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
+import { Select } from '../components/Select'
 import { useI18n } from '../contexts/I18nContext'
 import type { Client, MailLog } from '../types'
 
@@ -135,7 +136,8 @@ export const MailLogsPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = fals
             className="w-full text-xs bg-transparent border-0 focus:outline-none focus:shadow-none"
           />
         </div>
-        <select
+        <Select
+          aria-label={t('mailLogs.filter.allStatus')}
           value={status}
           onChange={(e) => { setOffset(0); setStatus(e.target.value) }}
           className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900"
@@ -143,8 +145,9 @@ export const MailLogsPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = fals
           <option value="">{t('mailLogs.filter.allStatus')}</option>
           <option value="succeeded">{t('status.succeeded')}</option>
           <option value="failed">{t('status.failed')}</option>
-        </select>
-        <select
+        </Select>
+        <Select
+          aria-label={t('mailLogs.filter.allSource')}
           value={source}
           onChange={(e) => { setOffset(0); setSource(e.target.value) }}
           className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900"
@@ -152,8 +155,9 @@ export const MailLogsPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = fals
           <option value="">{t('mailLogs.filter.allSource')}</option>
           <option value="api">{t('status.api')}</option>
           <option value="web_test">{t('status.web_test')}</option>
-        </select>
-        <select
+        </Select>
+        <Select
+          aria-label={t('mailLogs.filter.allClients')}
           value={clientId}
           onChange={(e) => { setOffset(0); setClientId(e.target.value) }}
           className="px-3 py-1.5 border rounded-lg text-xs bg-white dark:bg-slate-900"
@@ -162,7 +166,7 @@ export const MailLogsPage: React.FC<{ readOnly?: boolean }> = ({ readOnly = fals
           {clients.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
-        </select>
+        </Select>
         <button type="submit" className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">
           {t('common.search')}
         </button>

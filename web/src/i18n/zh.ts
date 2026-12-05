@@ -1,5 +1,10 @@
 export const zh = {
 
+  'select.placeholder': '请选择',
+  'select.search': '搜索选项…',
+  'select.options': '可选项',
+  'select.empty': '没有匹配的选项',
+
   // 账号与会话
   'accounts.setViewer': '设为只读',
   'accounts.setAdmin': '设为管理员',
@@ -490,6 +495,7 @@ export const zh = {
   'settings.general.desc': '调整发信超时、正文留存策略及全局默认限流，端口号和 TLS 证书请在 config.yaml 或环境变量中配置。',
   'settings.general.publicBaseUrl': '对外访问地址（Public Base URL）',
   'settings.general.cronTimezone': '定时任务时区',
+  'settings.general.cronTimezoneSearch': '搜索时区…',
   'settings.general.cronTimezoneHint': '所有定时任务按此时区触发，保存后立即生效，执行时间预览也使用此时区。',
   'cron.timezone': '执行时区：{timezone}（由系统设置统一配置）',
   'settings.general.sendTimeout': '单次发信超时（秒）',

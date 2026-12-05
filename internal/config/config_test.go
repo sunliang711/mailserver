@@ -139,3 +139,30 @@ func TestResetAdminPrecedence(t *testing.T) {
 		t.Fatal("expected CLI reset-admin=true override to win")
 	}
 }
+
+func TestCronLocation(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"", "UTC"},
+		{"  UTC  ", "UTC"},
+		{"Asia/Singapore", "Asia/Singapore"},
+		{"America/New_York", "America/New_York"},
+		{"Europe/London", "Europe/London"},
+		{"Asia/Kathmandu", "Asia/Kathmandu"},
+		{"Australia/Lord_Howe", "Australia/Lord_Howe"},
+		{"US/Eastern", "US/Eastern"},
+		{"Factory", "Factory"},
+	} {
+		loc, err := CronLocation(tc.input)
+		if err != nil || loc.String() != tc.want {
+			t.Errorf("CronLocation(%q) = %v, %v; want %s", tc.input, loc, err, tc.want)
+		}
+	}
+	for _, input := range []string{"Local", "invalid", "Mars/Olympus", "../UTC", "/etc/localtime"} {
+		if _, err := CronLocation(input); err == nil {
+			t.Errorf("CronLocation(%q) must be rejected", input)
+		}
+	}
+}
